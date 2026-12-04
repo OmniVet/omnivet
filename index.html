@@ -717,7 +717,7 @@ const CONF_KEYS=['medicacao','alimentacao','pertences','cuidados'];
 const FUNCOES=['Médico(a)-veterinário(a) · Internamento','Médico(a)-veterinário(a) · Plantonista','Médico(a)-veterinário(a) · Volante','Médico(a)-veterinário(a) · RT (responsável técnico)','Gestão / administrativo','Auxiliar veterinário','Estudante de veterinária'];
 const funcOpts=v=>[...FUNCOES,...(v&&!FUNCOES.includes(v)?[v]:[])].map(o=>`<option ${v===o?'selected':''}>${esc(o)}</option>`).join('');
 /* ---------- Estado ---------- */
-const S={agenda:[],agCfg:null,agDay:null,agView:'dia',agProf:'',tutores:[],tq:'',db:null,user:null,assets:null,downloads:null,prots:[],protId:null,protPeso:10,pAnest:[],anSel:null,pEvo:[],evoHoje:{},pMon:{},pTransf:[],tfSel:null,boxes:[],solic:[],notas:[],escImgs:{},notaDraft:{},turno:null,assin:[],conv:[],mSaida:[],saidaDocs:[],modelosDoc:[],clinica:null,pInter:[],pComm:[],interRec:[],sample:null,evoSub:'aval',uid:null,canWrite:true,ready:false,noDb:false,
+const S={agenda:[],agCfg:null,agDay:null,agView:'dia',agProf:'',tutores:[],tq:'',db:null,user:null,assets:null,downloads:null,prots:[],protId:null,protPeso:10,pAnest:[],anSel:null,pEvo:[],evoHoje:{},pMon:{},pTransf:[],tfSel:null,boxes:[],solic:[],notas:[],escImgs:{},notaDraft:{},turno:null,assin:[],conv:[],estRet:[],estPed:[],mSaida:[],saidaDocs:[],modelosDoc:[],clinica:null,pInter:[],pComm:[],interRec:[],sample:null,evoSub:'aval',uid:null,canWrite:true,ready:false,noDb:false,
  view:'internados',pid:null,tab:'prescricao',day:today(),cadTab:'med',q:'',hq:'',
  intern:[],meds:[],procs:[],equipe:[],modelos:[],
  prescHoje:{},execHoje:{},pPresc:{},pExec:{},pCir:[],cirSel:null,
@@ -726,6 +726,7 @@ const S={agenda:[],agCfg:null,agDay:null,agView:'dia',agProf:'',tutores:[],tq:''
 const byId=(arr,id)=>arr.find(x=>x.id===id);
 const equipeNome=id=>{const e=byId(S.equipe,id);return e?e.nome:''};
 /* Profissional: da equipe (select) ou externo digitado à mão (campo <nome>Ext) */
+const crmvOf=id=>{const e=byId(S.equipe,id);return e?(e.crmv||e.registro||''):''};
 const profNm=(r,k)=>equipeNome(r&&r[k])||(r&&r[k+'Ext'])||'';
 const profField=(lbl,name,r,cls)=>{r=r||{};const sel=r[name];return`<label class="f ${cls||''}">${lbl}<select class="inp" name="${name}"><option value="">—</option>${S.equipe.filter(e=>e.ativo!==false||e.id===sel).map(e=>`<option value="${e.id}" ${e.id===sel?'selected':''}>${esc(e.nome)}</option>`).join('')}</select><input class="inp" name="${name}Ext" value="${esc(r[name+'Ext']||'')}" placeholder="Externo: digite o nome" aria-label="${lbl} externo" style="margin-top:4px"></label>`};
 const preAdms=()=>S.intern.filter(p=>p.status==='pre').sort((a,b)=>String(a.nome).localeCompare(b.nome));
@@ -787,7 +788,7 @@ function itemName0(it){if(it.tipo==='fluido')return`Soroterapia <span class="mut
 
 /* ---------- Render ---------- */
 const CAD_INT=[['saida','file','Receitas, encaminhamentos e atestados'],['med','pill','Medicamentos'],['proc','hand','Procedimentos'],['modelos','book','Descrições cirúrgicas'],['prot','clip','Protocolos de prescrição'],['boxes','grid','Boxes'],['escalas','thermo','Escalas de dor'],['descritivos','book','Outros descritivos'],['docs','file','Documentos']];
-const EST_TABS=[['geral','box','Estoque geral'],['setores','grid','Setores'],['pedidos','clip','Pedidos ao estoque'],['inventario','clip','Inventário'],['contagem','check','Contagem por setor']];
+const EST_TABS=[['emergencia','box','Retirada do estoque de emergência'],['pedidos','clip','Pedidos de produtos e insumos']];
 function nav(){
   const n=ativos().length,v=S.view,c=k=>v===k?'on':'',cad=t=>v==='cad'&&S.cadTab===t||(t==='prot'&&v==='prot');
   const agN=S.agenda.filter(a=>a.data===today()&&!['cancelado','realizado'].includes(a.status)).length;
@@ -824,7 +825,7 @@ function render(force){setTimeout(tutImport,0);setTimeout(lockFinal,0);
   const sx=window.scrollX,sy=window.scrollY;const mapScroll=$('.map-wrap')?.scrollLeft;
   const ae=document.activeElement;const fid=ae&&ae.id&&$('#main').contains(ae)?ae.id:null;let selA=null;try{selA=ae.selectionStart}catch(_){}
   if(S.view==='inicio')m.innerHTML=viewInicio();
-  else if(S.view==='estoque')m.innerHTML=viewEmBreve('estoque');
+  else if(S.view==='estoque')m.innerHTML=viewEstoque();
   else if(S.view==='exames')m.innerHTML=viewEmBreve('exames');
   else if(S.view==='relatorios')m.innerHTML=viewEmBreve('relatorios');
   else if(S.view==='internados')m.innerHTML=viewInternados();
@@ -947,12 +948,13 @@ function viewCad(){
 function viewPaciente(){
   const p=curP();if(!p)return emptyBox('bed','Paciente não encontrado','Ele pode ter sido removido. Volte para a lista de internados.','<a class="btn" href="#internados">Voltar</a>');
   const u=URG[p.urgencia]||URG.nao;
-  const tabs=[['admissao','Admissão',ic('clip')],['docs','Documentos',ic('file')],['prescricao','Prescrição',ic('pill')],['mapa','Mapa de execução',ic('grid')],['evolucao','Evolução',ic('thermo')],['comunicacao','Comunicação com o tutor',ic('users')],['semi','Semi-intensivo',ic('monitor')],['anestesia','Anestesia',ic('anes')],['cirurgia','Cirurgias',ic('scalp')],['transfusao','Transfusão',ic('drop')],['solic','Exames e serviços',ic('file')],['alta','Saída',ic('door')],['linha','Linha do tempo',ic('hist')]];
+  const tabs=[['admissao','Admissão',ic('clip')],['docs','Documentos',ic('file')],['prescricao','Prescrição',ic('pill')],['mapa','Mapa de execução',ic('grid')],['evolucao','Evolução',ic('thermo')],['comunicacao','Comunicação com o tutor',ic('users')],['semi','Semi-intensivo',ic('monitor')],['anestesia','Anestesia',ic('anes')],['cirurgia','Cirurgias',ic('scalp')],['proced','Procedimentos',ic('hand')],['transfusao','Transfusão',ic('drop')],['solic','Exames e serviços',ic('file')],['alta','Saída',ic('door')],['linha','Linha do tempo',ic('hist')]];
   let body='';
   if(S.tab==='admissao')body=tabAdmissao(p);
   else if(S.tab==='prescricao')body=tabPrescricao(p);
   else if(S.tab==='mapa')body=tabMapa(p);
   else if(S.tab==='cirurgia')body=tabCirurgia(p);
+  else if(S.tab==='proced')body=tabProced(p);
   else if(S.tab==='alta')body=tabAlta(p);
   else if(S.tab==='anestesia')body=tabAnestesia(p);
   else if(S.tab==='evolucao')body=tabEvolucao(p);
@@ -1203,6 +1205,71 @@ function blocoHTML(b,i,n){
     <button type="button" class="btn sm ghost" data-act="blkModelo" ${b.modeloId?'':'hidden'} ${W()} title="Gravar este texto no banco de descrições">Atualizar no banco</button><button type="button" class="btn sm ghost danger icon" data-act="blkDel" aria-label="Remover procedimento">${ic('trash')}</button></div>
    <textarea class="inp" data-b="texto" rows="9" style="min-height:180px">${esc(b.texto||'')}</textarea></div>`;
 }
+const PROC_MODELOS=[
+ {k:'sonda-uretral',nome:'Colocação de sonda uretral',materiais:'Sonda uretral nº ____; luvas estéreis; gel lubrificante estéril (lidocaína gel); clorexidina degermante/solução; seringa ____ mL; equipo coletor / bolsa coletora; fio de nylon ____ para fixação; esparadrapo.',
+  descricao:`Paciente posicionado em decúbito ____. Realizada tricotomia e antissepsia da região perineal/prepucial com clorexidina.
+Exposição do pênis / vulva e introdução da sonda uretral nº ____, lubrificada, com técnica asséptica, sem resistência / com resistência ____.
+Obtido fluxo de urina de aspecto ____ (coloração ____). Volume drenado: ____ mL.
+Sonda fixada com pontos de nylon ____ e conectada a sistema coletor fechado.
+Paciente tolerou bem o procedimento.`,cuidados:'Manter sistema coletor fechado e abaixo do nível do paciente. Medir débito urinário a cada ____ h. Higienizar a região 2x ao dia. Uso de colar elizabetano.'},
+ {k:'desobstrucao-felina',nome:'Desobstrução uretral felina',materiais:'Cateter/sonda uretral felina nº ____ (tipo ____); cateter 22/24G para hidropulsão; solução fisiológica estéril; gel lubrificante estéril; luvas estéreis; clorexidina; seringas; equipo coletor; fio de nylon ____.',
+  descricao:`Paciente sob sedação/anestesia (ver campo). Realizada tricotomia e antissepsia da região perineal.
+Exteriorização do pênis e massagem peniana. Identificado tampão uretral / obstrução por ____.
+Realizada hidropulsão retrógrada com solução fisiológica estéril e introdução progressiva da sonda uretral nº ____ até a bexiga.
+Obtida drenagem de urina de aspecto ____. Volume drenado: ____ mL. Realizada lavagem vesical com ____ mL de solução fisiológica até clareamento.
+Sonda fixada ao prepúcio com pontos de nylon ____ e conectada a sistema coletor fechado.`,cuidados:'Sistema coletor fechado. Medir débito urinário a cada ____ h. Monitorar potássio, função renal e sinais de reobstrução. Colar elizabetano. Analgesia conforme prescrição.'},
+ {k:'sonda-esofagica',nome:'Colocação de sonda esofágica (esofagostomia)',materiais:'Sonda de alimentação nº ____ Fr; pinça hemostática curva; lâmina de bisturi nº ____; fio de nylon ____ (sutura em armadilha chinesa); clorexidina; luvas e campos estéreis; atadura e malha para bandagem cervical.',
+  descricao:`Paciente sob anestesia geral, em decúbito lateral direito. Realizada tricotomia ampla e antissepsia da região cervical esquerda.
+Medido o comprimento da sonda até o ____ espaço intercostal. Introduzida pinça curva pela cavidade oral até o esôfago cervical; incisão de pele e parede esofágica sobre a ponta da pinça.
+Sonda exteriorizada pela boca e redirecionada para o esôfago distal. Posição conferida ____ (radiografia / aspiração / teste com solução).
+Sonda fixada com sutura em armadilha chinesa com nylon ____ e bandagem cervical.`,cuidados:'Lavar a sonda com água antes e depois de cada alimentação. Trocar o curativo e limpar o estoma a cada ____ h. Observar sinais de infecção, deslocamento ou vômitos. Colar elizabetano.'},
+ {k:'sonda-nasal',nome:'Colocação de sonda nasal (nasoesofágica / nasogástrica)',materiais:'Sonda nasal nº ____ Fr; colírio anestésico (proximetacaína) / lidocaína gel; gel lubrificante; fio de nylon ____ ou cola tecidual; esparadrapo; seringa.',
+  descricao:`Instilado anestésico local na narina ____. Medido o comprimento da sonda até o ____ (esôfago distal / estômago).
+Introduzida a sonda lubrificada pela narina ____ em direção ventromedial, sem resistência / com resistência ____.
+Posição confirmada por ____ (radiografia / aspiração / teste com solução). Sonda fixada com pontos de nylon / cola tecidual na região nasal e frontal.`,cuidados:'Lavar a sonda antes e depois de cada alimentação. Conferir a fixação e a posição diariamente. Colar elizabetano.'},
+ {k:'cistocentese',nome:'Cistocentese',materiais:'Agulha ____ / cateter ____; seringa ____ mL; clorexidina; luvas; frasco estéril.',descricao:`Paciente em decúbito ____. Realizada antissepsia da região abdominal ventral. Bexiga localizada por palpação / guiada por ultrassom.
+Punção vesical e aspiração de ____ mL de urina de aspecto ____. Material encaminhado para ____.`,cuidados:''},
+ {k:'abdominocentese',nome:'Abdominocentese',materiais:'Cateter ____ / agulha ____; torneira de 3 vias; seringas; equipo; clorexidina; luvas estéreis; frascos para análise.',descricao:`Paciente em ____. Tricotomia e antissepsia da região ____. Punção guiada por ultrassom / às cegas na região ____.
+Drenados ____ mL de líquido de aspecto ____. Amostra encaminhada para ____.`,cuidados:''},
+ {k:'toracocentese',nome:'Toracocentese',materiais:'Cateter ____ / scalp ____; torneira de 3 vias; extensor; seringas; clorexidina; luvas estéreis; frascos para análise.',descricao:`Paciente em ____. Tricotomia e antissepsia do hemitórax ____. Punção no ____ espaço intercostal, junção costocondral, cranial à costela.
+Drenados ____ mL de ____ (ar / líquido de aspecto ____). Amostra encaminhada para ____.`,cuidados:'Monitorar padrão respiratório e SpO₂.'},
+ {k:'curativo',nome:'Curativo / limpeza de ferida',materiais:'Soro fisiológico; gaze estéril; clorexidina; pomada ____; atadura; esparadrapo; luvas.',descricao:`Remoção do curativo anterior. Ferida em região ____ com aspecto ____ (secreção, odor, tecido de granulação, necrose).
+Realizada limpeza com ____, desbridamento ____ e aplicação de ____. Novo curativo do tipo ____.`,cuidados:'Trocar o curativo a cada ____ h.'},
+ {k:'outro',nome:'Outro procedimento',materiais:'',descricao:'',cuidados:''}];
+function tabProced(p){const list=[...(S.pProc||[])].sort((a,b)=>String(b.data).localeCompare(String(a.data)));const f=S.procSel?list.find(x=>x.id===S.procSel):null;
+  const side=`<div class="panel"><div class="panel-h"><h2>Fichas de procedimento</h2><span class="spacer"></span><button class="btn pri sm" data-act="procNew" ${W()}>${ic('plus')}Nova ficha de procedimento</button></div>
+   ${list.length?`<div class="log">${list.map(x=>`<div style="cursor:pointer;${x.id===S.procSel?'background:var(--brand-soft)':''}" data-act="procSel" data-id="${x.id}"><span class="mono small">${fmtDs(String(x.data||'').slice(0,10))}</span><span><b>${esc(x.titulo||'Procedimento')}</b><div class="muted small">${esc(profNm(x,'executante'))}</div></span><span>${x.finalizada?'<span class="chip ok">Finalizada</span>':'<span class="chip warn">Rascunho</span>'}</span></div>`).join('')}</div>`:emptyBox('hand','Nenhum procedimento registrado','Sonda uretral, desobstrução uretral felina, sonda esofágica, sonda nasal, cistocentese e outros. Cada ficha já vem com um texto padrão para você ajustar.')}</div>`;
+  if(!f)return side;const fin=!!f.finalizada;
+  return side+`<form class="panel" id="fProc" style="margin-top:16px" onsubmit="return false">${finBanner(f,'proc')}<div class="panel-b"><fieldset ${fin?'disabled':''} style="border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:12px">
+   <div class="grid g4"><label class="f span2">Procedimento<select class="inp" id="prMod">${PROC_MODELOS.map(m=>`<option value="${m.k}" ${f.modelo===m.k?'selected':''}>${esc(m.nome)}</option>`).join('')}</select></label>
+    <label class="f span2">Título na ficha<input class="inp" name="titulo" value="${esc(f.titulo||'')}"></label>
+    <label class="f">Início<input class="inp" type="datetime-local" name="data" value="${esc(f.data||'')}"></label><label class="f">Término<input class="inp" type="time" name="fim" value="${esc(f.fim||'')}"></label>
+    ${profField('Executante','executante',f)}${profField('Auxiliar','auxiliar',f)}
+    <label class="f spanall">Sedação / anestesia (fármacos e doses)<input class="inp" name="sedacao" value="${esc(f.sedacao||'')}" placeholder="Ex.: sem sedação / dexmedetomidina ____ + metadona ____ IM"></label></div>
+   <label class="f">Materiais utilizados<textarea class="inp" name="materiais" rows="3">${esc(f.materiais||'')}</textarea></label>
+   <label class="f">Descrição do procedimento<textarea class="inp" name="descricao" rows="9">${esc(f.descricao||'')}</textarea></label>
+   <label class="f">Intercorrências<textarea class="inp" name="intercorrencias" rows="2" placeholder="Nenhuma">${esc(f.intercorrencias||'')}</textarea></label>
+   <label class="f">Cuidados e orientações<textarea class="inp" name="cuidados" rows="3">${esc(f.cuidados||'')}</textarea></label></fieldset>
+   <div class="row" style="gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px">${fin?`<button class="btn" type="button" data-act="procPrint" data-allow>${ic('file')}Imprimir ficha</button>`:`<span class="chip warn">Rascunho</span>${podeEditar(f)?`<button class="btn ghost danger" type="button" data-act="procDel">${ic('trash')}Excluir</button>`:''}<button class="btn" type="button" data-act="procSave" ${W()}>Salvar rascunho</button><button class="btn pri" type="button" data-act="procFin" ${W()}>${ic('check')}Finalizar e salvar</button>`}</div>
+   <div class="muted small" style="text-align:right">Ao finalizar, a ficha sai com o nome, o CRMV e a data de quem finalizou.</div></div></form>`}
+function procCollect(){const fd=formData('#fProc');fd.modelo=$('#prMod')?.value||null;return fd}
+async function procWrite(extra){const fd=procCollect();await S.db.doc('fichasProc/'+S.procSel).update({...fd,...(extra||{}),editadoEm:nowDT()});S.dirty=false}
+document.addEventListener('change',e=>{if(e.target.id!=='prMod')return;const sel=e.target;{const m=PROC_MODELOS.find(x=>x.k===sel.value);if(!m)return;const f=$('#fProc');
+  const filled=['descricao','materiais'].some(k=>f[k].value.trim());if(filled&&!confirm('Trocar o texto pelo padrão de “'+m.nome+'”?'))return;
+  f.titulo.value=m.k==='outro'?'':m.nome;f.materiais.value=m.materiais;f.descricao.value=m.descricao;f.cuidados.value=m.cuidados}});
+async function procPDF(f){const p=curP();try{await loadScript(JSPDF)}catch(e){toast('Não foi possível carregar o gerador de PDF');return}
+  const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'mm',format:'a4'});const PW=210,M=18;const cl=S.clinica||{};const lg=await logoPNG();
+  const L=t=>String(t??'').replace(/[–—]/g,'-').replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/…/g,'...').replace(/₂/g,'2').replace(/[^\x00-\xFF]/g,'');const K={lg,cl,L,PW,M};
+  const tu=tutorOf(p)||{nome:p.tutor,cpf:p.cpf,telefone:p.telefone};const IDF=docHeader(phCtx(p,tu,{})).split('\n').slice(1).filter(Boolean);
+  let y=drawDocHeader(doc,K,'Ficha de procedimento · '+(f.titulo||'Procedimento'),IDF);const ink=()=>doc.setTextColor(20,48,58);
+  const sec=(t,v)=>{if(!v)return;if(y>262){doc.addPage();y=20}doc.setFont('helvetica','bold');doc.setFontSize(10);doc.setTextColor(7,115,105);doc.text(L(t),M,y);y+=5;ink();doc.setFont('helvetica','normal');doc.setFontSize(10);for(const ln of doc.splitTextToSize(L(v),PW-2*M)){if(y>270){doc.addPage();y=20}doc.text(ln,M,y);y+=4.7}y+=2.5};
+  sec('Data e horário',`${fmtDT(f.data)}${f.fim?' até '+f.fim:''}`);sec('Executante',[profNm(f,'executante'),profNm(f,'auxiliar')&&'Auxiliar: '+profNm(f,'auxiliar')].filter(Boolean).join(' · '));sec('Sedação / anestesia',f.sedacao);
+  sec('Materiais utilizados',f.materiais);sec('Descrição do procedimento',f.descricao);sec('Intercorrências',f.intercorrencias||'Nenhuma');sec('Cuidados e orientações',f.cuidados);
+  const nm=equipeNome(f.finalizadaPor),cr=crmvOf(f.finalizadaPor);y=Math.max(y+14,240);if(y>268){doc.addPage();y=60}
+  doc.setDrawColor(120,140,145);doc.setLineWidth(.3);doc.line(PW/2-45,y,PW/2+45,y);doc.setFont('helvetica','bold');doc.setFontSize(9.5);doc.text(L(nm||'Médico(a) veterinário(a)'),PW/2,y+5,{align:'center'});
+  doc.setFont('helvetica','normal');doc.setFontSize(8.8);doc.text(L(`Médico(a) veterinário(a)${cr?' · CRMV '+cr:''}`),PW/2,y+9.5,{align:'center'});doc.text(L(`Finalizada em ${f.finalizadaEm?fmtDT(f.finalizadaEm):'-'}`),PW/2,y+14,{align:'center'});
+  docFooters(doc,K,[{t:'Ficha de procedimento · '+p.nome,s:1}],'');
+  await S.downloads.save({filename:`Procedimento_${String(f.titulo||'').replace(/[^\w-]+/g,'_')}_${String(p.nome).replace(/[^\w-]+/g,'_')}.pdf`,data:doc.output('blob')})}
 function tabCirurgia(p){
   const list=[...S.pCir].sort((a,b)=>String(b.data).localeCompare(String(a.data)));
   const c=S.cirSel?list.find(x=>x.id===S.cirSel):null;
@@ -1783,6 +1850,7 @@ function linhaEventos(p){const E=[];const add=(t,tipo,icn,tit,ds)=>{if(t)E.push(
   for(const e of S.pEvo)add(e.data+'T'+(e.hora||'00:00'),'','thermo','Parâmetros / evolução',[e.estado,e.temp&&e.temp+' °C',e.fc&&'FC '+e.fc,e.fr&&'FR '+e.fr,e.dor,equipeNome(e.avaliador)].filter(Boolean).join(' · '));
   for(const a of S.pAnest){add(a.data,'cir','anes','Anestesia',[a.procedimento,profNm(a,'anestesista')].filter(Boolean).join(' · '));for(const x of a.reaberturas||[])add(x.em,'','edit','Ficha de anestesia editada',equipeNome(x.por)||'')}
   for(const c of S.pCir){add(c.data,'cir','scalp','Cirurgia: '+(c.titulo||'procedimento'),profNm(c,'cirurgiao'));for(const x of c.reaberturas||[])add(x.em,'','edit','Ficha de cirurgia editada',equipeNome(x.por)||'')}
+  for(const f of S.pProc||[]){add(f.data,'cir','hand','Procedimento: '+(f.titulo||''),[profNm(f,'executante'),f.finalizada?'finalizada':'rascunho'].filter(Boolean).join(' · '))}
   for(const x of S.pTransf)add(x.data+'T'+(x.inicio||'00:00'),'cir','drop','Transfusão',x.componente||'');
   for(const x of S.pInter)add(x.data+'T'+(x.inicio||'00:00'),'bad','flag','Intercorrência: '+(x.tipo||''),x.descricao||'');
   for(const x of S.pComm)add(x.em,'','users','Comunicação com o tutor ('+(x.canal||'')+')',equipeNome(x.autor)||'');
@@ -2245,6 +2313,11 @@ async function exportPDF(mode){if(!PERM('exportar')){toast('Você não tem permi
   const L=s=>String(s??'').replace(/[–—]/g,'-').replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/…/g,'...').replace(/✕/g,'x').replace(/₂/g,'2').replace(/≥/g,'>=').replace(/[^\x00-\xFF]/g,'');
   const ink=()=>doc.setTextColor(20,48,58);
   const ensure=h=>{if(y+h>BOT){doc.addPage();y=TOP}};
+  const assinaFin=(r,rot)=>{const nm=equipeNome(r.finalizadaPor)||'',cr=crmvOf(r.finalizadaPor),dt=r.finalizadaEm?fmtDT(r.finalizadaEm):'';
+    if(!r.finalizada){para('','('+rot+' não finalizada: rascunho)');return}
+    if(WB){kv([['Médico(a) veterinário(a)',nm],['CRMV',cr],['Data da finalização',dt]]);return}
+    ensure(30);y+=12;doc.setDrawColor(120,140,145);doc.setLineWidth(.3);doc.line(PW/2-45,y,PW/2+45,y);doc.setFont('helvetica','bold');doc.setFontSize(9.5);ink();doc.text(L(nm||'Médico(a) veterinário(a)'),PW/2,y+5,{align:'center'});
+    doc.setFont('helvetica','normal');doc.setFontSize(8.8);doc.text(L(`Médico(a) veterinário(a)${cr?' · CRMV '+cr:''}`),PW/2,y+9.5,{align:'center'});doc.text(L(`${rot} finalizada em ${dt}`),PW/2,y+14,{align:'center'});y+=20};
   let h2=t=>{ensure(16);y+=2;doc.setFont('helvetica','bold');doc.setFontSize(12);doc.setTextColor(7,115,105);doc.text(L(t),M,y);y+=2;doc.setDrawColor(10,143,132);doc.setLineWidth(.4);doc.line(M,y,PW-M,y);y+=6;ink()};
   let h3=t=>{ensure(10);doc.setFont('helvetica','bold');doc.setFontSize(10);ink();doc.text(L(t),M,y);y+=5};
   let para=(label,txt)=>{if(!txt)return;doc.setFontSize(9.5);if(label){ensure(9);doc.setFont('helvetica','bold');ink();doc.text(L(label),M,y);y+=4.5}doc.setFont('helvetica','normal');for(const ln of doc.splitTextToSize(L(txt),PW-2*M)){ensure(4.6);doc.text(ln,M,y);y+=4.4}y+=2};
@@ -2339,6 +2412,7 @@ async function exportPDF(mode){if(!PERM('exportar')){toast('Você não tem permi
         try{const im=await imgData(f.id);const sc=Math.min(cw/im.w,chh/im.h);const w=im.w*sc,h=im.h*sc;doc.addImage(im.url,'JPEG',x0+(cw-w)/2,y+(chh-h)/2,w,h)}catch(e){doc.setFontSize(8);doc.setTextColor(120,140,145);doc.text('Imagem indisponível',x0+cw/2,y+chh/2,{align:'center'})}
         doc.setFontSize(8);doc.setFont('helvetica','normal');ink();doc.text(doc.splitTextToSize(L(f.desc||f.nome||''),cw)[0]||' ',x0,y+chh+4);col++;if(col===2){col=0;y+=chh+8}}
       if(col)y+=chh+8;y+=2}}
+    assinaFin(an,'Ficha anestésica');
   }
 
   // 4b. Semi-intensivo
@@ -2366,6 +2440,14 @@ async function exportPDF(mode){if(!PERM('exportar')){toast('Você não tem permi
         if(f.legenda){doc.setFontSize(8);doc.setFont('helvetica','normal');ink();doc.text(doc.splitTextToSize(L(f.legenda),cw)[0],x0,y+chh+4)}
         col++;if(col===2){col=0;y+=chh+8}}
       if(col)y+=chh+8;y+=2}
+    assinaFin(c,'Ficha cirúrgica');
+  }
+  // 5a. Fichas de procedimento
+  for(const f of [...(S.pProc||[])].sort((a,b)=>String(a.data).localeCompare(String(b.data)))){
+    h2('Ficha de procedimento · '+(f.titulo||'Procedimento'));
+    kv([['Data / início',fmtDT(f.data)],['Término',f.fim||''],['Executante',profNm(f,'executante')],['Auxiliar',profNm(f,'auxiliar')],['Sedação / anestesia',f.sedacao]]);
+    para('Materiais utilizados',f.materiais);para('Descrição do procedimento',f.descricao);para('Intercorrências',f.intercorrencias);para('Cuidados e orientações',f.cuidados);
+    assinaFin(f,'Ficha de procedimento');
   }
 
   // 5b. Transfusões
@@ -4478,12 +4560,12 @@ Object.assign(ACT,{
 document.addEventListener('change',e=>{if(e.target.id==='agData'&&e.target.value){S.agDay=e.target.value;render(true)}if(e.target.id==='agProf'){S.agProf=e.target.value;render(true)}});
 
 /* ===== Fichas finalizadas e autoria dos registros */
-const FIN_COLS=['cirurgias','anestesias'];
-const AUTH_COLS=['evolucoes','transfusoes','solicitacoes','prescricoes','intercorrencias','comunicacoes','cirurgias','anestesias','plantao','assinaturas','agenda','monitor'];
+const FIN_COLS=['cirurgias','anestesias','fichasProc'];
+const AUTH_COLS=['estoqueRetiradas','estoquePedidos','evolucoes','transfusoes','solicitacoes','prescricoes','intercorrencias','comunicacoes','cirurgias','anestesias','plantao','assinaturas','agenda','monitor'];
 const own=r=>r&&r.criadoUid&&S.uid&&r.criadoUid===S.uid?'own':'';
 async function finGuard(r,d){const col=String(r.path).split('/')[0];if(!FIN_COLS.includes(col))return;let x=null;try{const g=await r.get();x=g.exists?g.data():null}catch(_){}
   if(x?.finalizada&&!((S.master||podeEditar(x))&&d&&d.finalizada===false))throw{code:'ficha_finalizada'}}
-const EDIT_COLS=['evolucoes','intercorrencias','comunicacoes','transfusoes','solicitacoes','cirurgias','anestesias','saidaDocs'];
+const EDIT_COLS=['fichasProc','evolucoes','intercorrencias','comunicacoes','transfusoes','solicitacoes','cirurgias','anestesias','saidaDocs'];
 const novoStamp=()=>({criadoUid:S.uid||null,criadoTs:new Date(),criadoDia:today()});
 const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const diaDe=x=>x.criadoDia||(x.criadoTs?.toDate?ymd(x.criadoTs.toDate()):'')||x.data||String(x.criadoEm||x.em||'').slice(0,10);
@@ -4494,7 +4576,7 @@ async function authStamp(r,d){const col=String(r.path).split('/')[0];if(!(AUTH_C
   return x?{...d,criadoUid:x.criadoUid??null,...(x.criadoTs?{criadoTs:x.criadoTs}:{}),...(x.criadoDia?{criadoDia:x.criadoDia}:{})}:{...d,...novoStamp(),criadoUid:d.criadoUid||S.uid||null}}
 function edLog(r){const L=r?.reaberturas||[];if(!L.length)return'';return`<div class="muted small" style="margin-top:4px">${L.map(x=>`Editada em ${fmtDT(x.em)} por ${esc(equipeNome(x.por)||(x.uid===S.uid?'você':'')||'—')}`).join(' · ')}</div>`}
 function finBanner(r,k){const pode=S.master||podeEditar(r);if(!r?.finalizada)return r?.reaberturas?.length?`<div class="banner warn fin-ban">${ic('edit')}<div><b>Ficha em edição</b>. Ao terminar, toque em “Finalizar e salvar”.${edLog(r)}</div></div>`:'';
-  return`<div class="banner ok fin-ban">${ic('check')}<div><b>Ficha finalizada</b> por ${esc(equipeNome(r.finalizadaPor)||'—')} em ${fmtDT(r.finalizadaEm)}. ${pode&&!S.master?'Você fez esta ficha e pode editá-la até o dia seguinte ao lançamento.':'Quem fez a ficha pode editá-la até o dia seguinte; depois, só o master.'}${edLog(r)}</div>${pode?`<span class="spacer"></span><button type="button" class="btn sm" data-act="finReabrir" data-k="${k}" data-allow>${ic('edit')}Editar ficha</button>`:''}</div>`}
+  return`<div class="banner ok fin-ban">${ic('check')}<div><b>Ficha finalizada</b> por ${esc(equipeNome(r.finalizadaPor)||'—')}${crmvOf(r.finalizadaPor)?' · CRMV '+esc(crmvOf(r.finalizadaPor)):''} em ${fmtDT(r.finalizadaEm)}. ${pode&&!S.master?'Você fez esta ficha e pode editá-la até o dia seguinte ao lançamento.':'Quem fez a ficha pode editá-la até o dia seguinte; depois, só o master.'}${edLog(r)}</div>${pode?`<span class="spacer"></span><button type="button" class="btn sm" data-act="finReabrir" data-k="${k}" data-allow>${ic('edit')}Editar ficha</button>`:''}</div>`}
 function finBar(k,r){if(r?.finalizada)return`<span class="chip ok">${ic('check')}Finalizada</span>`;
   return`<span class="chip warn">Rascunho</span><button class="btn" type="button" data-act="${k==='cir'?'cirSave':'anSave'}" ${W()}>Salvar rascunho</button><button class="btn pri" type="button" data-act="finOpen" data-k="${k}" ${W()}>${ic('check')}Finalizar e salvar</button>`}
 function lockFinal(){$$('form[data-fin]').forEach(f=>{f.querySelectorAll('input,select,textarea,button').forEach(x=>{if(x.matches('[data-allow],[data-act=fotoView],[data-act=axView],[data-act=finReabrir],[data-act=close],.fin-del')&&!(x.matches('.fin-del')&&!S.master))return;x.disabled=true});
@@ -4504,19 +4586,25 @@ async function anWrite(extra){const fd=formData('#fAn');const tempos={};for(cons
   const farmacos=anRows('#fAn .fases tr.drow').filter(r=>r.nome.trim());const posop=anRows('#anPost tr').filter(r=>r.nome.trim());
   const mon=anRows('#anMon tr').filter(r=>Object.entries(r).some(([k,v])=>k!=='hora'&&v));
   await S.db.doc('anestesias/'+S.anSel).update({...fd,farmacos,posop,mon,tempos,...(extra||{}),editadoEm:nowDT()});S.dirty=false;render(true)}
-function modalFin(k){const lbl=k==='cir'?'ficha cirúrgica':'ficha anestésica';
-  openModal(`${H('Finalizar '+lbl)}<div class="modal-b"><div class="banner warn small">${ic('flag')}<span>Depois de finalizada, a ${lbl} fica salva e <b>ninguém pode mais alterar</b>. Só o master pode reabrir. Se ainda vai completar algo, use <b>Salvar rascunho</b>.</span></div>
-   <label class="f" style="max-width:340px">Finalizada por *<select class="inp" id="finPor"><option value="">Selecione</option>${S.equipe.filter(e=>e.ativo!==false).map(e=>`<option value="${e.id}" ${lsGet('vp_resp','')===e.id?'selected':''}>${esc(e.nome)}</option>`).join('')}</select></label></div>
+function modalFin(k){const lbl=k==='cir'?'ficha cirúrgica':k==='proc'?'ficha de procedimento':'ficha anestésica';
+  openModal(`${H('Finalizar '+lbl)}<div class="modal-b"><div class="banner warn small">${ic('flag')}<span>Depois de finalizada, a ${lbl} fica salva com o <b>nome, CRMV e data</b> de quem finalizou. Só quem finalizou (até o dia seguinte) ou o master pode editar. Se ainda vai completar algo, use <b>Salvar rascunho</b>.</span></div>
+   <label class="f" style="max-width:340px">Médico(a) veterinário(a) que finaliza *<select class="inp" id="finPor"><option value="">Selecione</option>${S.equipe.filter(e=>e.ativo!==false).map(e=>`<option value="${e.id}" ${lsGet('vp_resp','')===e.id?'selected':''}>${esc(e.nome)}${crmvOf(e.id)?' · CRMV '+esc(crmvOf(e.id)):''}</option>`).join('')}</select></label></div>
    <div class="modal-f"><button class="btn" data-act="close">Voltar</button><button class="btn pri" id="finOk">${ic('check')}Finalizar e salvar</button></div>`);
   $('#finOk').onclick=async()=>{const por=$('#finPor').value;if(!por&&S.equipe.length){toast('Selecione quem finalizou');$('#finPor').focus();return}
     const ex={finalizada:true,finalizadaEm:nowDT(),finalizadaPor:por||null,finalizadaUid:S.uid||null};closeModal();lsSet('vp_resp',por);
-    try{if(k==='cir')await cirWrite(ex);else await anWrite(ex);toast(k==='cir'?'Ficha cirúrgica finalizada':'Ficha anestésica finalizada')}catch(e){fail(e)}}}
+    try{if(k==='cir')await cirWrite(ex);else if(k==='proc')await procWrite(ex);else await anWrite(ex);toast(k==='cir'?'Ficha cirúrgica finalizada':k==='proc'?'Ficha de procedimento finalizada':'Ficha anestésica finalizada')}catch(e){fail(e)}}}
 Object.assign(ACT,{
+ async procNew(){const p=curP();const m=PROC_MODELOS[0];try{const r=await S.db.collection('fichasProc').add({internacaoId:p.id,modelo:m.k,titulo:m.nome,data:nowDT(),executante:lsGet('vp_resp','')||null,materiais:m.materiais,descricao:m.descricao,cuidados:m.cuidados,finalizada:false});S.procSel=r.id;render(true)}catch(e){fail(e)}},
+ procSel(el){S.procSel=el.dataset.id;render(true)},
+ async procSave(){try{await procWrite();toast('Rascunho salvo')}catch(e){fail(e)}},
+ procFin(){modalFin('proc')},
+ procPrint(){const f=(S.pProc||[]).find(x=>x.id===S.procSel);if(f)procPDF(f)},
+ procDel(){const f=(S.pProc||[]).find(x=>x.id===S.procSel);confirmBox('Excluir esta ficha de procedimento?','Excluir',async()=>{try{await S.db.doc('fichasProc/'+f.id).delete();S.procSel=null;toast('Ficha excluída')}catch(e){fail(e)}})},
  finOpen(el){modalFin(el.dataset.k)},
  async anSave(){try{await anWrite();toast('Rascunho da ficha anestésica salvo')}catch(e){fail(e)}},
  async cirSave(){try{await cirWrite();toast('Rascunho da ficha cirúrgica salvo')}catch(e){fail(e)}},
- finReabrir(el){const k=el.dataset.k;const id=k==='cir'?S.cirSel:S.anSel;const col=k==='cir'?'cirurgias':'anestesias';const r0=(k==='cir'?S.pCir:S.pAnest).find(x=>x.id===id);if(!(S.master||podeEditar(r0))){toast('Só quem fez a ficha (até o dia seguinte) ou o master pode editar.');return}
-  confirmBox('Editar esta ficha? Fica registrado na ficha quando e por quem a edição foi feita.','Editar',async()=>{const r=(k==='cir'?S.pCir:S.pAnest).find(x=>x.id===id);
+ finReabrir(el){const k=el.dataset.k;const id=k==='cir'?S.cirSel:k==='proc'?S.procSel:S.anSel;const col=k==='cir'?'cirurgias':k==='proc'?'fichasProc':'anestesias';const LST=()=>k==='cir'?S.pCir:k==='proc'?(S.pProc||[]):S.pAnest;const r0=LST().find(x=>x.id===id);if(!(S.master||podeEditar(r0))){toast('Só quem fez a ficha (até o dia seguinte) ou o master pode editar.');return}
+  confirmBox('Editar esta ficha? Fica registrado na ficha quando e por quem a edição foi feita.','Editar',async()=>{const r=LST().find(x=>x.id===id);
    try{await S.db.doc(col+'/'+id).update({finalizada:false,reaberturas:[...(r?.reaberturas||[]),{em:nowDT(),uid:S.uid||null,por:lsGet('vp_resp','')||null,antes:{por:r?.finalizadaPor||null,em:r?.finalizadaEm||null}}]});toast('Ficha aberta para edição')}catch(e){fail(e)}},false)}});
 
 /* ===== Plano do protocolo: critério de alta, tempo médio, exames sugeridos */
@@ -4616,10 +4704,72 @@ function viewInicio(){
      <span class="sub2">Cadastros da internação</span>${CAD_INT.map(([t,,l])=>L('#cad-'+t,l)).join('')}</div>`)}
    ${card(2,'users','#cad-equipe','Equipe e cadastros','Quem acessa o quê, pacientes, tutores e a clínica',`<div class="ls">${L('#cad-equipe','Equipe e acessos')}${L('#cad-tutores','Pacientes e tutores')}${L('#cad-clinica','Clínica')}</div>`)}
    ${card(3,'cal','#agenda','Agenda geral','Admissões, saídas, cirurgias e procedimentos',`<div class="st"><a href="#agenda" style="text-decoration:none;color:inherit"><b>${agHoje.length}</b><span>${agHoje.length===1?'atendimento hoje':'atendimentos hoje'}</span></a></div><div class="ls">${L('#agenda','Abrir agenda')}</div>`)}
-   ${card(4,'box','#est-geral','Estoque','Produtos, setores, pedidos e contagens',`<div class="ls">${EST_TABS.map(([t,,l])=>L('#est-'+t,l)).join('')}</div><span class="soon">Em construção</span>`)}
+   ${card(4,'box','#est-emergencia','Estoque','Retiradas de emergência e pedidos de produtos',`<div class="st"><a href="#est-emergencia" style="text-decoration:none;color:inherit"><b>${S.estRet.filter(r=>!r.reposto).length}</b><span>retiradas a repor</span></a><a href="#est-pedidos" style="text-decoration:none;color:inherit"><b>${S.estPed.filter(r=>['solicitado','aprovado'].includes(r.status)).length}</b><span>pedidos em aberto</span></a></div><div class="ls">${EST_TABS.map(([t,,l])=>L('#est-'+t,l)).join('')}</div>`)}
    ${card(5,'flask','#exames','Exames','Solicitações e resultados',`<div class="ls">${L('#exames','Abrir exames')}</div><span class="soon">Em construção</span>`)}
    ${card(6,'chart','#relatorios','Relatórios','Números da clínica e da internação',`<div class="ls">${L('#relatorios','Abrir relatórios')}</div><span class="soon">Em construção</span>`)}
   </div>`}
+/* ===== Estoque: retirada de emergência e pedidos */
+const EST_SETORES=['Internação','Semi-intensivo','Centro cirúrgico','Anestesia','Consultório','Emergência','Laboratório','Imagem','Recepção','Outro'];
+const EST_UN=['unidade','ampola','frasco','frasco-ampola','bolsa','comprimido','mL','caixa','pacote','par','rolo','kit'];
+const EST_PST={solicitado:['Solicitado','warn'],aprovado:['Aprovado','info'],entregue:['Entregue','ok'],cancelado:['Cancelado','']};
+const estProds=()=>[...new Set([...S.estRet.map(r=>r.produto),...S.estPed.flatMap(p=>(p.itens||[]).map(i=>i.produto)),...S.meds.map(m=>m.nome)].filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+const selOpts=(l,v)=>l.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+const eqOpts2=v=>`<option value="">Selecione</option>`+S.equipe.filter(e=>e.ativo!==false||e.id===v).map(e=>`<option value="${e.id}" ${e.id===v?'selected':''}>${esc(e.nome)}</option>`).join('');
+function viewEstoque(){const t=S.estTab||'emergencia';
+  const tabs=`<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:16px">${EST_TABS.map(([k,i,l])=>`<a class="btn ${t===k?'pri':''}" href="#est-${k}">${ic(i)}${l}</a>`).join('')}</div>`;
+  return`<div class="page-h"><div><div class="crumb">4 · Estoque</div><h1>${(EST_TABS.find(x=>x[0]===t)||EST_TABS[0])[2]}</h1><p class="sub">${t==='emergencia'?'Registre tudo o que sair do estoque de emergência: o que, quanto, para qual setor e paciente, e quem retirou. Depois marque quando for reposto.':'Os setores pedem produtos e insumos; o estoque aprova e entrega. Fica tudo registrado.'}</p></div><div class="row" style="gap:8px">${t==='emergencia'?`<button class="btn pri" data-act="retNew" ${W()}>${ic('plus')}Registrar retirada</button>`:`<button class="btn pri" data-act="pedNew" ${W()}>${ic('plus')}Novo pedido</button>`}</div></div>${tabs}${t==='emergencia'?estRetHTML():estPedHTML()}`}
+function estRetHTML(){const f=S.estF||(S.estF={de:addDays(today(),-30),ate:today(),setor:'',st:'repor'});
+  const L=S.estRet.filter(r=>{const d=String(r.data||'').slice(0,10);return(!f.de||d>=f.de)&&(!f.ate||d<=f.ate)&&(!f.setor||r.setor===f.setor)&&(f.st==='todas'||(f.st==='repor'?!r.reposto:r.reposto))}).sort((a,b)=>String(b.data).localeCompare(a.data));
+  const nRep=S.estRet.filter(r=>!r.reposto).length;
+  return`<div class="panel"><div class="panel-h" style="flex-wrap:wrap;gap:8px"><h2>Retiradas</h2>${nRep?`<span class="chip warn">${nRep} a repor</span>`:'<span class="chip ok">Tudo reposto</span>'}<span class="spacer"></span>
+    <label class="row small" style="gap:4px">De<input class="inp" type="date" data-ef="de" value="${f.de}"></label><label class="row small" style="gap:4px">até<input class="inp" type="date" data-ef="ate" value="${f.ate}"></label>
+    <select class="inp" data-ef="setor"><option value="">Todos os setores</option>${selOpts(EST_SETORES,f.setor)}</select>
+    <select class="inp" data-ef="st"><option value="repor" ${f.st==='repor'?'selected':''}>A repor</option><option value="repostas" ${f.st==='repostas'?'selected':''}>Repostas</option><option value="todas" ${f.st==='todas'?'selected':''}>Todas</option></select></div>
+   ${L.length?`<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th>Produto</th><th>Qtd.</th><th>Setor</th><th>Paciente</th><th>Retirado por</th><th>Motivo</th><th></th></tr></thead><tbody>${L.map(r=>`<tr><td class="mono small">${fmtDT(r.data)}</td><td><b>${esc(r.produto)}</b>${r.obs?`<div class="muted small">${esc(r.obs)}</div>`:''}</td><td class="tnum">${esc(num(r.qtd))} ${esc(r.unidade||'')}</td><td>${esc(r.setor||'')}</td><td>${esc((byId(S.intern,r.internacaoId)||{}).nome||r.paciente||'—')}</td><td>${esc(equipeNome(r.retiradoPor)||'')}</td><td class="small">${esc(r.motivo||'')}</td>
+     <td style="white-space:nowrap;text-align:right">${r.reposto?`<span class="chip ok" title="${esc(equipeNome(r.repostoPor))}">Reposto ${fmtDs(String(r.repostoEm).slice(0,10))}</span>`:`<button class="btn sm" data-act="retRepor" data-id="${r.id}" ${W()}>${ic('check')}Reposto</button>`}${(S.master||(r.criadoUid===S.uid&&!r.reposto))?`<button class="btn sm ghost danger" data-act="retDel" data-id="${r.id}">${ic('trash')}</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:`<div class="panel-b">${emptyBox('box','Nenhuma retirada neste filtro','Toque em “Registrar retirada” sempre que algo sair do estoque de emergência.')}</div>`}</div>`}
+function modalRet(){openModal(`${H('Retirada do estoque de emergência')}<form class="modal-b" id="fRet" onsubmit="return false"><div class="grid g4">
+   <label class="f span2">Produto *<input class="inp" name="produto" list="estProdL" required placeholder="Ex.: Adrenalina 1 mg/mL"><datalist id="estProdL">${estProds().map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
+   <label class="f">Quantidade *<input class="inp tnum" name="qtd" inputmode="decimal" required></label><label class="f">Unidade<select class="inp" name="unidade">${selOpts(EST_UN,'unidade')}</select></label>
+   <label class="f">Setor *<select class="inp" name="setor"><option value="">Selecione</option>${selOpts(EST_SETORES,'')}</select></label>
+   <label class="f span2">Paciente (se for para um paciente)<select class="inp" name="internacaoId"><option value="">—</option>${[...ativos(),...preAdms()].map(p=>`<option value="${p.id}" ${S.pid===p.id?'selected':''}>${esc(p.nome)}${p.box?' · box '+esc(p.box):''}</option>`).join('')}</select></label>
+   <label class="f">Data e hora<input class="inp" type="datetime-local" name="data" value="${nowDT()}"></label>
+   <label class="f span2">Motivo<input class="inp" name="motivo" list="estMotL" placeholder="Ex.: emergência / parada / falta no setor"><datalist id="estMotL"><option value="Emergência / atendimento urgente"><option value="Parada cardiorrespiratória"><option value="Falta no setor"><option value="Procedimento"></datalist></label>
+   <label class="f span2">Retirado por *<select class="inp" name="retiradoPor">${eqOpts2(lsGet('vp_resp',''))}</select></label>
+   <label class="f spanall">Observação<input class="inp" name="obs"></label></div></form>
+   <div class="modal-f"><button class="btn" data-act="close">Cancelar</button><button class="btn pri" id="retOk">${ic('check')}Registrar</button></div>`);
+  $('#retOk').onclick=async()=>{const fd=formData('#fRet');if(!fd.produto.trim())return toast('Informe o produto');if(!nv(fd.qtd))return toast('Informe a quantidade');if(!fd.setor)return toast('Escolha o setor');if(!fd.retiradoPor)return toast('Informe quem retirou');
+    try{await S.db.collection('estoqueRetiradas').add({...fd,produto:fd.produto.trim(),qtd:nv(fd.qtd),paciente:(byId(S.intern,fd.internacaoId)||{}).nome||'',reposto:false,em:nowDT()});lsSet('vp_resp',fd.retiradoPor);closeModal();toast('Retirada registrada')}catch(e){fail(e)}}}
+function estPedHTML(){const g=S.estPedG||'abertos';const st={abertos:['solicitado','aprovado'],entregues:['entregue'],cancelados:['cancelado']}[g];
+  const L=S.estPed.filter(p=>st.includes(p.status)).sort((a,b)=>(b.urgente?1:0)-(a.urgente?1:0)||String(b.em).localeCompare(a.em));
+  const n=k=>S.estPed.filter(p=>({abertos:['solicitado','aprovado'],entregues:['entregue'],cancelados:['cancelado']})[k].includes(p.status)).length;
+  return`<div class="row" style="gap:6px;margin-bottom:12px">${[['abertos','Em aberto'],['entregues','Entregues'],['cancelados','Cancelados']].map(([k,l])=>`<button class="btn sm ${g===k?'pri':''}" data-act="pedG" data-g="${k}">${l} · ${n(k)}</button>`).join('')}</div>
+   ${L.length?L.map(p=>{const [sl,sc]=EST_PST[p.status]||['',''];return`<div class="panel" style="margin-bottom:12px"><div class="panel-h" style="flex-wrap:wrap;gap:8px"><h2>${esc(p.setor||'Setor')}</h2>${p.urgente?'<span class="chip crit">Urgente</span>':''}<span class="chip ${sc}">${sl}</span><span class="muted small">pedido por ${esc(equipeNome(p.solicitante)||'—')} em ${fmtDT(p.em)}</span><span class="spacer"></span>
+     ${p.status==='solicitado'?`<button class="btn sm" data-act="pedSt" data-id="${p.id}" data-s="aprovado" ${W()}>${ic('check')}Aprovar</button>`:''}${['solicitado','aprovado'].includes(p.status)?`<button class="btn sm pri" data-act="pedSt" data-id="${p.id}" data-s="entregue" ${W()}>${ic('box')}Entregue</button><button class="btn sm ghost danger" data-act="pedSt" data-id="${p.id}" data-s="cancelado" ${W()}>Cancelar</button>`:''}</div>
+     <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Produto / insumo</th><th>Qtd.</th><th>Observação</th></tr></thead><tbody>${(p.itens||[]).map(i=>`<tr><td><b>${esc(i.produto)}</b></td><td class="tnum">${esc(num(i.qtd))} ${esc(i.unidade||'')}</td><td class="small">${esc(i.obs||'')}</td></tr>`).join('')}</tbody></table></div>
+     <div class="panel-b small muted">${p.obs?esc(p.obs)+' · ':''}${(p.hist||[]).map(h=>`${(EST_PST[h.s]||[h.s])[0]} em ${fmtDT(h.em)} por ${esc(equipeNome(h.por)||'—')}`).join(' · ')}</div></div>`}).join(''):emptyBox('clip','Nenhum pedido aqui','Toque em “Novo pedido” para pedir produtos ou insumos ao estoque.')}`}
+function modalPed(){let itens=[{produto:'',qtd:'',unidade:'unidade',obs:''}];
+  const rows=()=>itens.map((i,k)=>`<div class="row ped-it" style="gap:6px;align-items:flex-end;flex-wrap:wrap" data-k="${k}"><label class="f" style="flex:3;min-width:180px">Produto / insumo<input class="inp" data-p="produto" list="estProdL" value="${esc(i.produto)}"></label><label class="f" style="width:80px">Qtd.<input class="inp tnum" data-p="qtd" inputmode="decimal" value="${esc(i.qtd)}"></label><label class="f" style="width:130px">Unidade<select class="inp" data-p="unidade">${selOpts(EST_UN,i.unidade)}</select></label><label class="f" style="flex:2;min-width:140px">Obs.<input class="inp" data-p="obs" value="${esc(i.obs)}"></label><button type="button" class="xbtn" data-pdel="${k}" aria-label="Remover">${ic('x')}</button></div>`).join('');
+  openModal(`${H('Novo pedido de produtos e insumos')}<form class="modal-b" id="fPed" onsubmit="return false"><div class="grid g3">
+   <label class="f">Setor *<select class="inp" name="setor"><option value="">Selecione</option>${selOpts(EST_SETORES,'')}</select></label>
+   <label class="f">Quem pede *<select class="inp" name="solicitante">${eqOpts2(lsGet('vp_resp',''))}</select></label>
+   <label class="chk" style="align-self:end"><input type="checkbox" name="urgente"><span>Urgente</span></label></div>
+   <datalist id="estProdL">${estProds().map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
+   <div id="pedItens" style="display:flex;flex-direction:column;gap:8px">${rows()}</div><button type="button" class="btn sm" id="pedAdd" style="align-self:flex-start">${ic('plus')}Adicionar item</button>
+   <label class="f">Observação<input class="inp" name="obs"></label></form>
+   <div class="modal-f"><button class="btn" data-act="close">Cancelar</button><button class="btn pri" id="pedOk">${ic('check')}Enviar pedido</button></div>`,'wide');
+  const read=()=>{itens=$$('#pedItens .ped-it').map(el=>{const o={};$$('[data-p]',el).forEach(x=>o[x.dataset.p]=x.value);return o})};
+  $('#pedAdd').onclick=()=>{read();itens.push({produto:'',qtd:'',unidade:'unidade',obs:''});$('#pedItens').innerHTML=rows()};
+  $('#pedItens').onclick=e=>{const b=e.target.closest('[data-pdel]');if(!b)return;read();itens.splice(+b.dataset.pdel,1);if(!itens.length)itens.push({produto:'',qtd:'',unidade:'unidade',obs:''});$('#pedItens').innerHTML=rows()};
+  $('#pedOk').onclick=async()=>{read();const fd=formData('#fPed');const its=itens.filter(i=>i.produto.trim()).map(i=>({...i,produto:i.produto.trim(),qtd:nv(i.qtd)}));
+    if(!fd.setor)return toast('Escolha o setor');if(!fd.solicitante)return toast('Informe quem está pedindo');if(!its.length)return toast('Inclua pelo menos um item');if(its.some(i=>!i.qtd))return toast('Informe a quantidade de cada item');
+    try{await S.db.collection('estoquePedidos').add({setor:fd.setor,solicitante:fd.solicitante,urgente:!!fd.urgente,obs:fd.obs||'',itens:its,status:'solicitado',em:nowDT(),hist:[{s:'solicitado',em:nowDT(),por:fd.solicitante}]});lsSet('vp_resp',fd.solicitante);closeModal();toast('Pedido enviado ao estoque')}catch(e){fail(e)}}}
+Object.assign(ACT,{
+ retNew(){modalRet()},pedNew(){modalPed()},pedG(el){S.estPedG=el.dataset.g;render(true)},
+ retRepor(el){const r=byId(S.estRet,el.dataset.id);confirmBox(`Confirmar que <b>${esc(num(r.qtd))} ${esc(r.unidade||'')} de ${esc(r.produto)}</b> já foi reposto no estoque de emergência?`,'Reposto',async()=>{try{await S.db.doc('estoqueRetiradas/'+r.id).update({reposto:true,repostoEm:nowDT(),repostoPor:lsGet('vp_resp','')||null});toast('Marcado como reposto')}catch(e){fail(e)}},false)},
+ retDel(el){const r=byId(S.estRet,el.dataset.id);confirmBox(`Excluir a retirada de <b>${esc(r.produto)}</b>?`,'Excluir',async()=>{try{await S.db.doc('estoqueRetiradas/'+r.id).delete();toast('Excluída')}catch(e){fail(e)}})},
+ pedSt(el){const p=byId(S.estPed,el.dataset.id);const s2=el.dataset.s;const lbl={aprovado:'Aprovar',entregue:'Marcar como entregue',cancelado:'Cancelar'}[s2];
+  confirmBox(`${lbl} o pedido do setor <b>${esc(p.setor)}</b>?`,lbl,async()=>{const por=lsGet('vp_resp','')||null;try{await S.db.doc('estoquePedidos/'+p.id).update({status:s2,[s2+'Em']:nowDT(),[s2+'Por']:por,hist:[...(p.hist||[]),{s:s2,em:nowDT(),por}]});toast('Pedido atualizado')}catch(e){fail(e)}},s2==='cancelado')}});
+document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.ef;if(!k)return;S.estF={...(S.estF||{}),[k]:e.target.value};render(true)});
 function viewEmBreve(k){
   const T={estoque:['4 · Estoque',(EST_TABS.find(x=>x[0]===S.estTab)||EST_TABS[0])[2],'box','Aqui ficará o controle do estoque: produtos e quantidades, estoque por setor, pedidos dos setores ao estoque, inventário e contagem por setor.'],
     exames:['5 · Exames','Exames','flask','Aqui ficarão os exames: solicitações, acompanhamento e resultados anexados ao paciente.'],
@@ -4672,7 +4822,7 @@ function route(){
   if(h.startsWith('p-')){const id=h.slice(2);if(S.pid!==id){S.pid=id;S.day=today();S.cirSel=null;subPaciente(id);S.anSel=null;S.tfSel=null;if(!['admissao','docs','prescricao','mapa','evolucao','comunicacao','semi','anestesia','cirurgia','transfusao','solic','alta','linha'].includes(S.tab))S.tab='prescricao'}S.view='paciente'}
   else if(h.startsWith('cad-')){S.view='cad';S.cadTab=h.slice(4)||'med'}
   else if(h.startsWith('prot-')){S.view='prot';S.protId=h.slice(5)}
-  else if(h.startsWith('est-')){S.view='estoque';S.estTab=h.slice(4)||'geral'}
+  else if(h.startsWith('est-')){S.view='estoque';S.estTab=EST_TABS.some(t=>t[0]===h.slice(4))?h.slice(4):'emergencia'}
   else if(['inicio','internados','mapa','historico','boxes','plantao','agenda','exames','relatorios'].includes(h))S.view=h;
   else S.view='inicio';
   if(S.view!=='paciente'&&S.pid){S.pid=null;S.unsubP.forEach(u=>u());S.unsubP=[]}
@@ -4684,7 +4834,7 @@ window.addEventListener('hashchange',route);
 const docs=snap=>snap.docs.map(d=>({id:d.id,...d.data()}));
 function onErr(e){console.warn('db',e);if(e.code==='revoked'){S.canWrite=false;render()}}
 function subPaciente(id){
-  S.unsubP.forEach(u=>u());S.unsubP=[];S.pLoadN=0;S.pPresc={};S.pExec={};S.pCir=[];S.pAnest=[];S.pEvo=[];S.pMon={};S.pTransf=[];S.pInter=[];S.pComm=[];
+  S.unsubP.forEach(u=>u());S.unsubP=[];S.pLoadN=0;S.pPresc={};S.pExec={};S.pCir=[];S.pProc=[];S.pAnest=[];S.pEvo=[];S.pMon={};S.pTransf=[];S.pInter=[];S.pComm=[];
   if(!S.db)return;
   S.unsubP.push(S.db.collection('prescricoes').where('internacaoId','==',id).onSnapshot(s=>{S.pPresc={};for(const d of s.docs){const x=d.data();S.pPresc[x.data]={id:d.id,...x}}S.pLoadN++;render()},onErr));
   S.unsubP.push(S.db.collection('execucoes').where('internacaoId','==',id).onSnapshot(s=>{S.pExec={};for(const d of s.docs){const x=d.data();S.pExec[x.data]=x.marks||{}}S.pLoadN++;render()},onErr));
@@ -4694,6 +4844,7 @@ function subPaciente(id){
   S.unsubP.push(S.db.collection('monitor').where('internacaoId','==',id).onSnapshot(s=>{S.pMon={};for(const x of docs(s))S.pMon[x.data]=x;S.pLoadN++;render()},onErr));
   S.unsubP.push(S.db.collection('evolucoes').where('internacaoId','==',id).onSnapshot(s=>{S.pEvo=docs(s);S.pLoadN++;render()},onErr));
   S.unsubP.push(S.db.collection('anestesias').where('internacaoId','==',id).onSnapshot(s=>{S.pAnest=docs(s);if(!S.anSel&&S.pAnest.length){S.anSel=[...S.pAnest].sort((a,b)=>String(b.data).localeCompare(String(a.data)))[0].id}S.pLoadN++;render()},onErr));
+  S.unsubP.push(S.db.collection('fichasProc').where('internacaoId','==',id).onSnapshot(s=>{S.pProc=docs(s);if(!S.procSel&&S.pProc.length){S.procSel=[...S.pProc].sort((a,b)=>String(b.data).localeCompare(String(a.data)))[0].id}render()},onErr));
   S.unsubP.push(S.db.collection('cirurgias').where('internacaoId','==',id).onSnapshot(s=>{S.pCir=docs(s);if(!S.cirSel&&S.pCir.length){S.cirSel=[...S.pCir].sort((a,b)=>String(b.data).localeCompare(String(a.data)))[0].id}S.pLoadN++;render()},onErr));
 }
 async function boot(){
@@ -4724,6 +4875,8 @@ async function boot(){
   db.collection('protocolos').onSnapshot(once(s=>{S.prots=docs(s)}),onErr);
   db.collection('assinaturas').onSnapshot(s=>{S.assin=docs(s);render()},onErr);
   db.collection('convites').onSnapshot(s=>{S.conv=docs(s);render()},()=>{});
+  db.collection('estoqueRetiradas').onSnapshot(s=>{S.estRet=docs(s);render()},()=>{});
+  db.collection('estoquePedidos').onSnapshot(s=>{S.estPed=docs(s);render()},()=>{});
   db.collection('modelosSaida').onSnapshot(s=>{S.mSaida=docs(s);if(S.master&&!S._msSeed&&REC_SEED.some(r=>{const m=S.mSaida.find(x=>x.id===r.id);return!m||(!m.editadoEm&&(m.v||0)<REC_V)})){S._msSeed=1;msSeed()}render()},()=>{});
   db.collection('saidaDocs').onSnapshot(s=>{S.saidaDocs=docs(s);render()},()=>{});
   db.collection('tutores').onSnapshot(s=>{S.tutores=docs(s);S.tutLoaded=true;tutImport();render()},onErr);
